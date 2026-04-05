@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The Layout Lab — Go Code Overland</title>
+  {{ content_for_header }}
+  <style>
+    /* ── Reset & Base ─────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f0f0f;
+      --surface:   #1a1a1a;
+      --border:    #2e2e2e;
+      --accent:    #e8a020;
+      --accent-dk: #c07f10;
+      --text:      #f0f0f0;
+      --text-muted:#8a8a8a;
+      --panel-w:   320px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      /* Scenic gradient visible through transparent canvas */
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Header ───────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    header .logo img {
+      height: 36px;
+      display: block;
+    }
+
+    header .subtitle {
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    /* ── Van Selector ─────────────────────────────────────── */
+    .van-selector {
+      display: flex;
+      gap: 8px;
+    }
+
+    .van-btn {
+      padding: 6px 14px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+
+    .van-btn:hover                    { border-color: var(--accent); color: var(--text); }
+    .van-btn.active                   { background: #5d7673; border-color: #5d7673; color: #fff; }
+    .van-btn--soon                    { opacity: 0.5; cursor: default; }
+    .van-btn--soon:hover              { border-color: var(--border); color: var(--text-muted); }
+    .soon-tag { font-size: 9px; font-weight: 700; letter-spacing: 0.5px;
+                background: var(--border); color: var(--text-muted);
+                padding: 1px 5px; border-radius: 3px; margin-left: 5px;
+                vertical-align: middle; text-transform: uppercase; }
+
+    /* ── Main Layout ──────────────────────────────────────── */
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── 3D Viewport ──────────────────────────────────────── */
+    #viewport {
+      flex: 1;
+      position: relative;
+      background: #0b1829; /* fallback while skybox texture loads */
+    }
+
+    #viewport canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .viewport-hint {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.6);
+      color: var(--text-muted);
+      font-size: 11px;
+      padding: 5px 12px;
+      border-radius: 20px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15,15,15,0.85);
+      gap: 14px;
+      z-index: 5;
+    }
+
+    .loading-overlay.hidden { display: none; }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loading-text {
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    /* ── Product Panel ────────────────────────────────────── */
+    .panel {
+      width: var(--panel-w);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .panel-header h2 {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .panel-search {
+      margin-top: 10px;
+      position: relative;
+    }
+
+    .panel-search input {
+      width: 100%;
+      padding: 7px 10px 7px 30px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .panel-search input:focus { border-color: var(--accent); }
+
+    .panel-search::before {
+      content: "⌕";
+      position: absolute;
+      left: 9px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      font-size: 15px;
+      pointer-events: none;
+    }
+
+    .product-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 0;
+    }
+
+    .product-list::-webkit-scrollbar { width: 4px; }
+    .product-list::-webkit-scrollbar-track { background: transparent; }
+    .product-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    /* Category group */
+    .category {
+      margin-bottom: 4px;
+    }
+
+    .category-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .category-header:hover { background: rgba(255,255,255,0.03); }
+
+    .category-name {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      flex: 1;
+    }
+
+    .category-chevron {
+      font-size: 10px;
+      color: var(--text-muted);
+      transition: transform 0.2s;
+    }
+
+    .category.collapsed .category-chevron { transform: rotate(-90deg); }
+    .category.collapsed .category-items   { display: none; }
+
+    /* Product item */
+    .product-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 16px;
+      cursor: pointer;
+      transition: background 0.1s;
+      border-radius: 0;
+    }
+
+    .product-item:hover { background: rgba(255,255,255,0.04); }
+    .product-item.checked { background: rgba(232,160,32,0.07); }
+
+    .product-item input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      margin-top: 1px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .product-info { flex: 1; min-width: 0; }
+
+    .product-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      line-height: 1.3;
+    }
+
+    .product-price {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Position selector (for water tanks etc.) */
+    .position-select {
+      display: none;
+      margin-top: 6px;
+    }
+
+    .product-item.checked .position-select { display: block; }
+
+    .position-select select {
+      width: 100%;
+      padding: 4px 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .position-select select + select {
+      margin-top: 4px;
+    }
+
+    /* ── Cart Footer ──────────────────────────────────────── */
+    .panel-footer {
+      padding: 14px 16px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      background: var(--surface);
+    }
+
+    .cart-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 12px;
+    }
+
+    .cart-count {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .cart-total {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .add-to-cart-btn {
+      width: 100%;
+      padding: 13px;
+      background: #5d7673;
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      letter-spacing: 0.3px;
+      transition: background 0.15s, opacity 0.15s;
+    }
+
+    .add-to-cart-btn:hover:not(:disabled) { background: #4a5f5d; }
+
+    .add-to-cart-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .cart-feedback {
+      text-align: center;
+      font-size: 12px;
+      margin-top: 8px;
+      min-height: 16px;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────── -->
+<header>
+  <div>
+    <div class="logo"><img src="https://cdn.shopify.com/s/files/1/0616/8474/4356/files/logo-header.svg?v=1775421014" alt="Go Code Overland"></div>
+    <div class="subtitle">The Layout Lab</div>
+  </div>
+  <div class="van-selector">
+    <button class="van-btn active" data-van="promaster">Dodge Promaster</button>
+    <button class="van-btn van-btn--soon" data-van="transit">Ford Transit <span class="soon-tag">Soon</span></button>
+    <button class="van-btn van-btn--soon" data-van="sprinter">Mercedes Sprinter <span class="soon-tag">Soon</span></button>
+  </div>
+</header>
+
+<!-- ── Main ───────────────────────────────────────────────── -->
+<div class="main">
+
+  <!-- 3D Viewport -->
+  <div id="viewport">
+    <div class="loading-overlay" id="loadingOverlay">
+      <div class="spinner"></div>
+      <div class="loading-text" id="loadingText">Loading van interior…</div>
+    </div>
+    <div class="viewport-hint">Drag to rotate &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Right-drag to pan</div>
+  </div>
+
+  <!-- Product Panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>Products</h2>
+      <div class="panel-search">
+        <input type="text" id="searchInput" placeholder="Search products…">
+      </div>
+    </div>
+
+    <div class="product-list" id="productList">
+      <!-- Populated by JS from PRODUCTS catalog below -->
+    </div>
+
+    <div class="panel-footer">
+      <div class="cart-summary">
+        <span class="cart-count" id="cartCount">0 items selected</span>
+        <span class="cart-total" id="cartTotal">$0.00</span>
+      </div>
+      <button class="add-to-cart-btn" id="addToCartBtn" disabled>
+        Add All to Cart
+      </button>
+      <div class="cart-feedback" id="cartFeedback"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Three.js (CDN) ──────────────────────────────────────── -->
+<script type="importmap">
+{
+  "imports": {
+    "three":                  "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+    "three/addons/":          "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE            from 'three';
+import { OrbitControls }     from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader }        from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader }       from 'three/addons/loaders/DRACOLoader.js';
+
+// ═══════════════════════════════════════════════════════════════
+//  PRODUCT CATALOG
+//  Fill in your Shopify variant IDs and model paths once you have
+//  converted your STEP files to GLB.
+//
+//  Fields:
+//    id          — Shopify product variant ID (from Shopify admin)
+//    name        — Display name
+//    price       — Price in dollars (number)
+//    category    — Groups products in the panel
+//    model       — Path to GLB file (relative to this page)
+//    vans        — Which vans this product fits
+//    positions   — null = single fixed position
+//                  array = user picks one (e.g. water tanks DS/PS)
+// ═══════════════════════════════════════════════════════════════
+const PRODUCTS = [
+  // ── B-Pillars ────────────────────────────────────────────────
+  {
+    id:        "VARIANT_ID_HERE",
+    name:      "B-Pillar Trim — Driver Side",
+    price:     200.00,
+    category:  "B-Pillars",
+    model:     "https://cdn.shopify.com/3d/models/aac0b18ace81b0b4/Promaster_B-Pillar_DS_Rev1.glb",
+    vans:      ["promaster"],
+    positions: null,
+  },
+  {
+    id:        "VARIANT_ID_HERE",
+    name:      "B-Pillar Trim — Passenger Side",
+    price:     200.00,
+    category:  "B-Pillars",
+    model:     "https://cdn.shopify.com/3d/models/5e4c6add919675cb/Promaster_B-Pillar_PS_Rev1.glb",
+    vans:      ["promaster"],
+    positions: null,
+  },
+  // ── C-Pillars ────────────────────────────────────────────────
+  {
+    id:        "VARIANT_ID_HERE",
+    name:      "C-Pillar Trim — Driver Side",
+    price:     200.00,
+    category:  "C-Pillars",
+    model:     "https://cdn.shopify.com/3d/models/767b7c11db59cdc1/Promaster_C-Pillar_DS_Rev1.glb",
+    vans:      ["promaster"],
+    positions: null,
+  },
+  {
+    id:        "VARIANT_ID_HERE",
+    name:      "C-Pillar Trim — Passenger Side",
+    price:     200.00,
+    category:  "C-Pillars",
+    model:     "https://cdn.shopify.com/3d/models/713897ca57655b31/Promaster_C-Pillar_PS_Rev1.glb",
+    vans:      ["promaster"],
+    positions: null,
+  },
+  // ── D-Pillars (3-piece set) ───────────────────────────────────
+  {
+    id:        "VARIANT_ID_HERE",
+    name:      "D-Pillar Trim — 3-Piece Set",
+    price:     550.00,
+    category:  "D-Pillars",
+    model:     "https://cdn.shopify.com/3d/models/37eb9ba1845bf810/Promaster_D-Pillar_Locked_3-Piece_Rev1.glb",
+    vans:      ["promaster"],
+    positions: null,
+  },
+  // ── SM Slide Rails ────────────────────────────────────────────
+  {
+    id:        "VARIANT_ID_HERE",
+    name:      "GoMaster Rail — Driver Side",
+    price:     300.00,
+    category:  "Slide Rails",
+    model:     null,
+    models:    ["https://cdn.shopify.com/3d/models/675cecd728c6ed31/SM_Rail_DS_Front.glb", "https://cdn.shopify.com/3d/models/0e12a7944f8132c1/SM_Rail_DS_Rear.glb"],
+    vans:      ["promaster"],
+    positions: null,
+  },
+  {
+    id:        "VARIANT_ID_HERE",
+    name:      "GoMaster Rail — Passenger Side",
+    price:     300.00,
+    category:  "Slide Rails",
+    model:     null,
+    models:    ["https://cdn.shopify.com/3d/models/f15892ca363be9c2/SM_Rail_PS_Front.glb", "https://cdn.shopify.com/3d/models/833e9f727b8a273a/SM_Rail_PS_Rear.glb"],
+    vans:      ["promaster"],
+    positions: null,
+  },
+  // ── Water Tanks ───────────────────────────────────────────────
+  // Two-level selector: Side → Position
+  // worldPos / rotation values — fine-tune after visual check in browser.
+  {
+    id:       "VARIANT_ID_HERE",
+    name:     "Fresh Water Tank",
+    price:    329.00,
+    category: "Water Systems",
+    model:    null,
+    vans:     ["promaster"],
+    // Level 1: which side of the van
+    sides: [
+      { label: "Driver Side",    value: "driver" },
+      { label: "Passenger Side", value: "passenger" },
+    ],
+    // Level 2: which position (model determined here)
+    positions: [
+      // PM-C-28: sits ON TOP of wheel arch, upright, flush to side wall
+      {
+        label: "Center",
+        value: "center",
+        model: "https://cdn.shopify.com/3d/models/32449f2cc109d7b2/PM-C-28.glb",
+        sideVariants: {
+          driver:    { worldPos: { x: 1.52, y: -0.71, z:  0.76 }, rotation: { x:  Math.PI / 2, y: 0, z: 0 } },
+          passenger: { worldPos: { x: 1.52, y: -0.71, z: -0.76 }, rotation: { x: -Math.PI / 2, y: Math.PI, z: 0 } },
+        },
+      },
+      // PM-R-28: same orientation as dialed-in Left, flipped to driver side wall
+      {
+        label: "Right (Wheel Arch)",
+        value: "right",
+        model: "https://cdn.shopify.com/3d/models/939a23edb605d45e/PM-R-28.glb",
+        sideVariants: {
+          driver:    { worldPos: { x: 1.41, y: -0.63, z:  0.72 }, rotation: { x:  Math.PI / 2, y: 0, z: 0 } },
+          passenger: { worldPos: { x: 1.71, y: -0.63, z: -0.72 }, rotation: { x: -Math.PI / 2, y: Math.PI, z: 0 } },
+        },
+      },
+      // PM-L-28: tipped 90° so bottom faces wall, arch end toward front of van
+      {
+        label: "Left (Wheel Arch)",
+        value: "left",
+        model: "https://cdn.shopify.com/3d/models/7597de3f51376778/PM-L-28.glb",
+        sideVariants: {
+          driver:    { worldPos: { x: 1.71, y: -0.63, z:  0.72 }, rotation: { x: -Math.PI / 2, y: Math.PI, z: 0 } },
+          passenger: { worldPos: { x: 1.40, y: -0.80, z: -0.72 }, rotation: { x:  Math.PI / 2, y: 0, z: 0 } },
+        },
+      },
+    ],
+  },
+];
+
+// ── Van model paths (swap in your actual GLB paths) ────────────
+const VAN_MODELS = {
+  promaster: "https://cdn.shopify.com/3d/models/5a00067f4da6883e/promaster_shell.glb",
+  transit:   null,   // pending
+  sprinter:  null,   // pending
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  THREE.JS SCENE SETUP
+// ═══════════════════════════════════════════════════════════════
+const viewport      = document.getElementById('viewport');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const loadingText   = document.getElementById('loadingText');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x0b1829);
+viewport.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.8;
+new THREE.TextureLoader().load('https://cdn.shopify.com/s/files/1/0616/8474/4356/files/mt-rainier.jpg?v=1775421014', (tex) => {
+  scene.background = tex;
+});
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+camera.position.set(0, 2, 8);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance   = 0.5;
+controls.maxDistance   = 30;
+controls.maxPolarAngle = Math.PI * 0.85;
+controls.target.set(0, 0, 0);
+controls.update();
+
+// Lighting — matches the reference image look
+const hemi = new THREE.HemisphereLight(0xdce8f0, 0x8090a0, 1.0);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(5, 10, 7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun);
+
+const fill = new THREE.DirectionalLight(0xc8d8e8, 0.6);
+fill.position.set(-6, 3, -5);
+scene.add(fill);
+
+const rim = new THREE.DirectionalLight(0xffffff, 0.3);
+rim.position.set(0, -5, -8);
+scene.add(rim);
+
+// Resize handler
+function onResize() {
+  const w = viewport.clientWidth;
+  const h = viewport.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(onResize).observe(viewport);
+onResize();
+
+// Render loop
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// ── GLTF Loader setup ──────────────────────────────────────────
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/libs/draco/gltf/');
+
+const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
+
+// ═══════════════════════════════════════════════════════════════
+//  VAN LOADING
+// ═══════════════════════════════════════════════════════════════
+let activeVan   = 'promaster';
+let vanObject   = null;
+let loadedModels = {};   // productId → THREE.Object3D
+
+function setLoading(show, text = '') {
+  loadingOverlay.classList.toggle('hidden', !show);
+  if (text) loadingText.textContent = text;
+}
+
+function loadVan(vanKey) {
+  if (!VAN_MODELS[vanKey]) {
+    setLoading(false);
+    // Show a "coming soon" placeholder
+    if (vanObject) { scene.remove(vanObject); vanObject = null; }
+    Object.values(loadedModels).forEach(m => scene.remove(m));
+    loadedModels = {};
+    const geo = new THREE.BoxGeometry(5, 2, 2);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x444455, wireframe: true });
+    vanObject = new THREE.Mesh(geo, mat);
+    scene.add(vanObject);
+    controls.target.set(0, 0, 0);
+    camera.position.set(0, 2, 8);
+    controls.update();
+    loadingText.textContent = `${vanKey} coming soon`;
+    return;
+  }
+
+  setLoading(true, `Loading ${vanKey} interior…`);
+
+  // Remove existing van
+  if (vanObject) { scene.remove(vanObject); vanObject = null; }
+
+  // Remove all product models (they're positioned relative to van)
+  Object.values(loadedModels).forEach(m => scene.remove(m));
+  loadedModels = {};
+
+  gltfLoader.load(
+    VAN_MODELS[vanKey],
+    (gltf) => {
+      vanObject = gltf.scene;
+      const vanMat = new THREE.MeshStandardMaterial({
+        color:     0xb8c8d8,
+        roughness: 0.55,
+        metalness: 0.05,
+      });
+      vanObject.traverse(n => {
+        if (n.isMesh) {
+          n.material      = vanMat;
+          n.castShadow    = true;
+          n.receiveShadow = true;
+        }
+      });
+      scene.add(vanObject);
+
+      // Auto-frame camera on van
+      const box    = new THREE.Box3().setFromObject(vanObject);
+      const center = box.getCenter(new THREE.Vector3());
+      const size   = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const dist   = maxDim * 1.5;
+      controls.target.copy(center);
+      camera.position.set(center.x, center.y + size.y * 0.4, center.z + dist);
+      controls.minDistance = maxDim * 0.1;
+      controls.maxDistance = maxDim * 5;
+      controls.update();
+
+      setLoading(false);
+
+      // Re-load any checked products for this van
+      document.querySelectorAll('.product-item.checked').forEach(el => {
+        const pid = el.dataset.productId;
+        const product = PRODUCTS.find(p => p.id === pid);
+        if (product && product.vans.includes(vanKey)) loadProductModel(product, el);
+      });
+    },
+    undefined,
+    (err) => {
+      console.error('Van load error:', err);
+      setLoading(false);
+      // Show a placeholder box so the UI is still functional during development
+      const geo = new THREE.BoxGeometry(2, 2, 5);
+      const mat = new THREE.MeshStandardMaterial({ color: 0x333333, wireframe: true });
+      vanObject = new THREE.Mesh(geo, mat);
+      scene.add(vanObject);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  PRODUCT MODEL LOADING / UNLOADING
+// ═══════════════════════════════════════════════════════════════
+function resolveProductModel(product, positionValue, sideValue) {
+  if (product.positions && positionValue) {
+    const pos = product.positions.find(p => p.value === positionValue);
+    if (pos) {
+      // Center tank: worldPos depends on which side is selected
+      let worldPos = pos.worldPos || null;
+      let rotation = pos.rotation || null;
+      if (pos.sideVariants && sideValue && pos.sideVariants[sideValue]) {
+        const variant = pos.sideVariants[sideValue];
+        worldPos = variant.worldPos;
+        if (variant.rotation !== undefined) rotation = variant.rotation;
+      }
+      return {
+        modelPath: pos.model || product.model,
+        worldPos,
+        rotation,
+      };
+    }
+  }
+  return { modelPath: product.model, worldPos: null, rotation: null };
+}
+
+function _getSelects(itemEl) {
+  const selects = itemEl.querySelectorAll('select');
+  const sideValue = selects.length >= 2 ? selects[0].value : null;
+  const positionValue = selects.length >= 2 ? selects[1].value : (selects[0]?.value || null);
+  return { sideValue, positionValue };
+}
+
+function loadProductModel(product, itemEl) {
+  // Multi-model products (e.g. bundled rails)
+  if (product.models && product.models.length) {
+    const productMat = new THREE.MeshStandardMaterial({
+      color:     0xe8a020,
+      roughness: 0.45,
+      metalness: 0.15,
+    });
+    product.models.forEach(path => {
+      if (loadedModels[path]) { loadedModels[path].visible = true; return; }
+      gltfLoader.load(path, (gltf) => {
+        const obj = gltf.scene;
+        obj.traverse(n => {
+          if (n.isMesh) { n.material = productMat; n.castShadow = true; n.receiveShadow = true; }
+        });
+        scene.add(obj);
+        loadedModels[path] = obj;
+      }, undefined, (err) => console.warn(`Could not load model for "${product.name}":`, err));
+    });
+    return;
+  }
+
+  const { sideValue, positionValue } = _getSelects(itemEl);
+  const { modelPath, worldPos, rotation } = resolveProductModel(product, positionValue, sideValue);
+
+  if (!modelPath) return;
+
+  // Include side in cache key so driver-center and passenger-center are separate objects
+  const cacheKey = `${modelPath}_${positionValue}_${sideValue || ''}`;
+
+  if (loadedModels[cacheKey]) {
+    loadedModels[cacheKey].visible = true;
+    return;
+  }
+
+  gltfLoader.load(
+    modelPath,
+    (gltf) => {
+      const obj = gltf.scene;
+
+      if (worldPos) {
+        obj.position.set(worldPos.x, worldPos.y, worldPos.z);
+      }
+      if (rotation) {
+        obj.rotation.set(rotation.x, rotation.y, rotation.z);
+      }
+
+      const productMat = new THREE.MeshStandardMaterial({
+        color:     0xe8a020,
+        roughness: 0.45,
+        metalness: 0.15,
+      });
+      obj.traverse(n => {
+        if (n.isMesh) {
+          n.material      = productMat;
+          n.castShadow    = true;
+          n.receiveShadow = true;
+        }
+      });
+      scene.add(obj);
+      loadedModels[cacheKey] = obj;
+    },
+    undefined,
+    (err) => console.warn(`Could not load model for "${product.name}":`, err)
+  );
+}
+
+function removeProductModel(product, itemEl) {
+  // Multi-model products
+  if (product.models && product.models.length) {
+    product.models.forEach(path => {
+      if (loadedModels[path]) loadedModels[path].visible = false;
+    });
+    return;
+  }
+
+  const { sideValue, positionValue } = _getSelects(itemEl);
+  const { modelPath } = resolveProductModel(product, positionValue, sideValue);
+  if (!modelPath) return;
+  const cacheKey = `${modelPath}_${positionValue}_${sideValue || ''}`;
+  if (loadedModels[cacheKey]) {
+    loadedModels[cacheKey].visible = false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  PRODUCT PANEL UI
+// ═══════════════════════════════════════════════════════════════
+function buildProductList(vanKey, filterText = '') {
+  const list = document.getElementById('productList');
+  list.innerHTML = '';
+
+  const filtered = PRODUCTS.filter(p =>
+    p.vans.includes(vanKey) &&
+    p.name.toLowerCase().includes(filterText.toLowerCase())
+  );
+
+  // Group by category
+  const categories = {};
+  filtered.forEach(p => {
+    if (!categories[p.category]) categories[p.category] = [];
+    categories[p.category].push(p);
+  });
+
+  Object.entries(categories).forEach(([catName, products]) => {
+    const catEl = document.createElement('div');
+    catEl.className = 'category';
+
+    const header = document.createElement('div');
+    header.className = 'category-header';
+    header.innerHTML = `<span class="category-name">${catName}</span><span class="category-chevron">▾</span>`;
+    header.addEventListener('click', () => catEl.classList.toggle('collapsed'));
+
+    const itemsEl = document.createElement('div');
+    itemsEl.className = 'category-items';
+
+    products.forEach(product => {
+      const itemEl = document.createElement('div');
+      itemEl.className = 'product-item';
+      itemEl.dataset.productId = product.id;
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.id   = `chk_${product.id}`;
+
+      const info = document.createElement('div');
+      info.className = 'product-info';
+
+      const name = document.createElement('div');
+      name.className = 'product-name';
+      name.textContent = product.name;
+
+      const price = document.createElement('div');
+      price.className = 'product-price';
+      price.textContent = `$${product.price.toFixed(2)}`;
+
+      info.append(name, price);
+
+      // Two-level selector: Side → Position (for tanks with `sides`)
+      if (product.sides && product.positions) {
+        const posWrap = document.createElement('div');
+        posWrap.className = 'position-select';
+
+        const selSide = document.createElement('select');
+        selSide.setAttribute('aria-label', 'Side');
+        product.sides.forEach(s => {
+          const opt = document.createElement('option');
+          opt.value = s.value;
+          opt.textContent = s.label;
+          selSide.appendChild(opt);
+        });
+
+        const selPos = document.createElement('select');
+        selPos.setAttribute('aria-label', 'Position');
+        product.positions.forEach(pos => {
+          const opt = document.createElement('option');
+          opt.value = pos.value;
+          opt.textContent = pos.label;
+          selPos.appendChild(opt);
+        });
+
+        const hideOldAndReload = () => {
+          if (itemEl.classList.contains('checked')) {
+            // Hide all cached combos of position × side for this product
+            product.positions.forEach(pos => {
+              product.sides.forEach(side => {
+                const { modelPath } = resolveProductModel(product, pos.value, side.value);
+                if (modelPath) {
+                  const key = `${modelPath}_${pos.value}_${side.value}`;
+                  if (loadedModels[key]) loadedModels[key].visible = false;
+                }
+              });
+              // Also hide side-less entries (right/left variants)
+              const { modelPath } = resolveProductModel(product, pos.value, null);
+              if (modelPath) {
+                const key = `${modelPath}_${pos.value}_`;
+                if (loadedModels[key]) loadedModels[key].visible = false;
+              }
+            });
+            loadProductModel(product, itemEl);
+          }
+        };
+
+        selSide.addEventListener('change', hideOldAndReload);
+        selPos.addEventListener('change', hideOldAndReload);
+
+        posWrap.appendChild(selSide);
+        posWrap.appendChild(selPos);
+        info.appendChild(posWrap);
+
+      // Single-level selector (future products)
+      } else if (product.positions) {
+        const posWrap = document.createElement('div');
+        posWrap.className = 'position-select';
+
+        const sel = document.createElement('select');
+        product.positions.forEach(pos => {
+          const opt = document.createElement('option');
+          opt.value       = pos.value;
+          opt.textContent = pos.label;
+          sel.appendChild(opt);
+        });
+
+        sel.addEventListener('change', () => {
+          if (itemEl.classList.contains('checked')) {
+            product.positions.forEach(pos => {
+              const { modelPath } = resolveProductModel(product, pos.value);
+              if (modelPath && loadedModels[`${modelPath}_${pos.value}`]) {
+                loadedModels[`${modelPath}_${pos.value}`].visible = false;
+              }
+            });
+            loadProductModel(product, itemEl);
+          }
+        });
+
+        posWrap.appendChild(sel);
+        info.appendChild(posWrap);
+      }
+
+      checkbox.addEventListener('change', () => {
+        itemEl.classList.toggle('checked', checkbox.checked);
+        if (checkbox.checked) {
+          loadProductModel(product, itemEl);
+        } else {
+          removeProductModel(product, itemEl);
+        }
+        updateCartSummary();
+      });
+
+      itemEl.addEventListener('click', (e) => {
+        if (e.target === checkbox || e.target.tagName === 'SELECT' || e.target.tagName === 'OPTION') return;
+        checkbox.checked = !checkbox.checked;
+        checkbox.dispatchEvent(new Event('change'));
+      });
+
+      itemEl.append(checkbox, info);
+      itemsEl.appendChild(itemEl);
+    });
+
+    catEl.append(header, itemsEl);
+    list.appendChild(catEl);
+  });
+
+  if (list.children.length === 0) {
+    list.innerHTML = `<div style="padding:20px;color:var(--text-muted);text-align:center;">No products found</div>`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CART SUMMARY + ADD TO CART
+// ═══════════════════════════════════════════════════════════════
+function updateCartSummary() {
+  const checked = document.querySelectorAll('.product-item.checked');
+  const count   = checked.length;
+  let   total   = 0;
+
+  checked.forEach(el => {
+    const pid     = el.dataset.productId;
+    const product = PRODUCTS.find(p => p.id === pid);
+    if (product) total += product.price;
+  });
+
+  document.getElementById('cartCount').textContent =
+    count === 0 ? 'No items selected' : `${count} item${count === 1 ? '' : 's'} selected`;
+  document.getElementById('cartTotal').textContent =
+    `$${total.toFixed(2)}`;
+  document.getElementById('addToCartBtn').disabled = count === 0;
+}
+
+document.getElementById('addToCartBtn').addEventListener('click', async () => {
+  const checked = document.querySelectorAll('.product-item.checked');
+  const btn      = document.getElementById('addToCartBtn');
+  const feedback = document.getElementById('cartFeedback');
+
+  const items = [];
+  checked.forEach(el => {
+    const pid = el.dataset.productId;
+    if (pid && pid !== 'VARIANT_ID_HERE') {
+      items.push({ id: pid, quantity: 1 });
+    }
+  });
+
+  if (items.length === 0) {
+    feedback.textContent = 'Add your Shopify variant IDs to the PRODUCTS catalog first.';
+    return;
+  }
+
+  // Build Shopify cart permalink: /cart/ID:QTY,ID:QTY
+  const cartPath = items.map(i => `${i.id}:${i.quantity}`).join(',');
+  window.location.href = `https://gocodeoverland.com/cart/${cartPath}`;
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  VAN SELECTOR + SEARCH — EVENT WIRING
+// ═══════════════════════════════════════════════════════════════
+document.querySelectorAll('.van-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (btn.classList.contains('van-btn--soon')) return; // not available yet
+    document.querySelectorAll('.van-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeVan = btn.dataset.van;
+    // Clear all checked products before switching
+    document.querySelectorAll('.product-item.checked').forEach(el => {
+      el.classList.remove('checked');
+      const cb = el.querySelector('input[type="checkbox"]');
+      if (cb) cb.checked = false;
+    });
+    buildProductList(activeVan);
+    loadVan(activeVan);
+    updateCartSummary();
+  });
+});
+
+document.getElementById('searchInput').addEventListener('input', e => {
+  buildProductList(activeVan, e.target.value);
+});
+
+// ── Initial load ───────────────────────────────────────────────
+buildProductList(activeVan);
+loadVan(activeVan);
+updateCartSummary();
+
+</script>
+
+{{ content_for_layout }}
+</body>
+</html>
